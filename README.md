@@ -10,7 +10,7 @@ Unlike the original sniffer, this version does not decode packets on the MCU.
 The firmware captures raw bus bits with the PIO and streams them to the host
 over the CDC interface. All decoding is done by software on the host:
 
-* A **Wireshark extcap** for Windows (in `win/`) that captures directly into
+* A **Wireshark extcap** for Windows (in `extcap/`) that captures directly into
   Wireshark with full USB decoding, reassembled transfers and pcapng output.
 * Any custom tool that speaks the simple binary protocol described in the
   source code (`usb_snif_l2.c`).
