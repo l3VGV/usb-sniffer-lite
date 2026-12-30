@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 720" width="1060" height="720">
+  <defs>
+    <style>
+      .bg { fill: #f8fafc; }
+      .title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; fill: #475569; }
+      .node-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .node-sub { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; font-weight: 600; fill: #475569; }
+      .badge-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #ffffff; }
+      .warning-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 15px; font-weight: 800; fill: #b91c1c; }
+      .warning-sub { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; font-weight: 600; fill: #7f1d1d; }
+      .wire-main { stroke: #1e293b; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-capture { stroke: #0284c7; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-dashed { stroke: #64748b; stroke-width: 2.5; stroke-dasharray: 8,6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1e293b"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arrow-dashed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect class="bg" x="0" y="0" width="1060" height="720"/>
+
+  <!-- Header -->
+  <text class="title" x="45" y="42">USB Hardware Sniffing &amp; Isolation Topology</text>
+  <text class="subtitle" x="45" y="64">Clean architecture diagram of your USB capture and ground-loop isolation setup</text>
+
+  <!-- ==================== 1. TARGET HOST (TOP CENTER) ==================== -->
+  <g id="target-host" transform="translate(380, 95)" filter="url(#shadow)">
+    <rect x="0" y="0" width="170" height="175" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <text class="node-title" x="85" y="28" text-anchor="middle">HOST</text>
+    <!-- Laptop Icon -->
+    <rect x="40" y="42" width="90" height="58" rx="4" fill="#1e293b" stroke="#0f172a" stroke-width="2"/>
+    <polyline points="52,58 76,65 55,74 88,82 65,90" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Laptop Base / Keyboard -->
+    <polygon points="32,102 138,102 146,136 24,136" fill="#e2e8f0" stroke="#64748b" stroke-width="2"/>
+    <line x1="42" y1="112" x2="128" y2="112" stroke="#64748b" stroke-width="1.5"/>
+    <line x1="38" y1="120" x2="132" y2="120" stroke="#64748b" stroke-width="1.5"/>
+    <line x1="34" y1="128" x2="136" y2="128" stroke="#64748b" stroke-width="1.5"/>
+    <line x1="65" y1="104" x2="62" y2="134" stroke="#64748b" stroke-width="1.5"/>
+    <line x1="105" y1="104" x2="108" y2="134" stroke="#64748b" stroke-width="1.5"/>
+    <text class="node-sub" x="85" y="160" text-anchor="middle">Target USB Host</text>
+  </g>
+
+  <!-- ==================== 2. USB DEVICE (TOP RIGHT) ==================== -->
+  <g id="usb-device" transform="translate(800, 95)" filter="url(#shadow)">
+    <rect x="0" y="0" width="185" height="175" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <text class="node-title" x="92.5" y="28" text-anchor="middle">DEVICE</text>
+    <!-- Base Oval / Stand -->
+    <ellipse cx="92.5" cy="116" rx="58" ry="26" fill="#f1f5f9" stroke="#334155" stroke-width="2.5"/>
+    <!-- Vertical Handle / Probe / Joystick -->
+    <path d="M 85 114 L 83 62 C 83 50 102 50 102 62 L 100 114 Z" fill="#e2e8f0" stroke="#0f172a" stroke-width="2.5"/>
+    <line x1="92.5" y1="78" x2="92.5" y2="116" stroke="#334155" stroke-width="2"/>
+    <text class="node-sub" x="92.5" y="160" text-anchor="middle">Target Peripheral</text>
+  </g>
+
+  <!-- ==================== 3. USB SNIFFER (MIDDLE RIGHT) ==================== -->
+  <g id="usb-sniffer" transform="translate(650, 290)" filter="url(#shadow)">
+    <rect x="0" y="0" width="145" height="110" rx="10" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+    <!-- Top Header Band -->
+    <path d="M 0 10 C 0 4.5 4.5 0 10 0 L 135 0 C 140.5 0 145 4.5 145 10 L 145 34 L 0 34 Z" fill="#1e293b"/>
+    <text class="badge-text" x="72.5" y="22" text-anchor="middle">USB TAP / BRIDGE</text>
+    <!-- Status LEDs -->
+    <circle cx="24" cy="54" r="5" fill="#22c55e"/>
+    <circle cx="42" cy="54" r="5" fill="#38bdf8"/>
+    <text class="node-title" x="72.5" y="84" text-anchor="middle">SNIFFER</text>
+    <text class="node-sub" x="72.5" y="100" text-anchor="middle">Inline Capture</text>
+  </g>
+
+  <!-- ==================== 4. USB ISOLATOR (BOTTOM CENTER) ==================== -->
+  <g id="usb-isolator" transform="translate(410, 480)" filter="url(#shadow)">
+    <!-- Warning Halo Box -->
+    <rect x="-12" y="-12" width="214" height="190" rx="16" fill="#fef2f2" stroke="#ef4444" stroke-width="2" stroke-dasharray="6,4"/>
+    <!-- Main Isolator Module -->
+    <rect x="0" y="0" width="190" height="96" rx="10" fill="#ffffff" stroke="#b91c1c" stroke-width="2.5"/>
+    <!-- Isolation Barrier Line -->
+    <line x1="95" y1="12" x2="95" y2="84" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="5,4"/>
+    <!-- Port Labels -->
+    <text class="node-sub" x="48" y="45" text-anchor="middle">HOST</text>
+    <text class="node-sub" x="48" y="62" text-anchor="middle">SIDE</text>
+    <text class="node-sub" x="142" y="45" text-anchor="middle">DEVICE</text>
+    <text class="node-sub" x="142" y="62" text-anchor="middle">SIDE</text>
+
+    <!-- ! USB ! ISOLATOR Callout -->
+    <text class="warning-title" x="95" y="128" text-anchor="middle" style="font-size:18px;">! USB ISOLATOR !</text>
+    <text class="warning-sub" x="95" y="148" text-anchor="middle">Galvanic Isolation Required</text>
+    <text class="warning-sub" x="95" y="164" text-anchor="middle">(Prevents Ground Loops)</text>
+  </g>
+
+  <!-- ==================== 5. CAPTURE HOST WITH WIRESHARK (LEFT) ==================== -->
+  <g id="capture-host" transform="translate(65, 315)" filter="url(#shadow)">
+    <rect x="0" y="0" width="220" height="275" rx="12" fill="#ffffff" stroke="#0284c7" stroke-width="2.5"/>
+    <!-- Top Banner -->
+    <path d="M 0 12 C 0 5.4 5.4 0 12 0 L 208 0 C 214.6 0 220 5.4 220 12 L 220 38 L 0 38 Z" fill="#0284c7"/>
+    <text class="badge-text" x="110" y="24" text-anchor="middle">CAPTURE STATION</text>
+
+    <!-- PC Tower Icon -->
+    <rect x="65" y="54" width="90" height="125" rx="6" fill="#f1f5f9" stroke="#1e293b" stroke-width="2.5"/>
+    <!-- Optical Drive / Display Bay -->
+    <rect x="78" y="68" width="64" height="18" rx="2" fill="#ffffff" stroke="#475569" stroke-width="2"/>
+    <!-- Vent / Drive Slots -->
+    <rect x="78" y="102" width="38" height="58" rx="2" fill="#ffffff" stroke="#475569" stroke-width="2"/>
+    <line x1="84" y1="115" x2="110" y2="115" stroke="#475569" stroke-width="2"/>
+    <line x1="84" y1="128" x2="110" y2="128" stroke="#475569" stroke-width="2"/>
+    <line x1="84" y1="141" x2="110" y2="141" stroke="#475569" stroke-width="2"/>
+    <!-- Power Button -->
+    <circle cx="132" cy="112" r="8" fill="#38bdf8" stroke="#1e293b" stroke-width="2"/>
+
+    <!-- Labels -->
+    <text class="node-title" x="110" y="206" text-anchor="middle">SAME OR OTHER</text>
+    <text class="node-title" x="110" y="226" text-anchor="middle">HOST</text>
+    <rect x="35" y="236" width="150" height="26" rx="13" fill="#e0f2fe"/>
+    <text class="node-sub" x="110" y="253" text-anchor="middle" style="fill:#0369a1;">with Wireshark</text>
+  </g>
+
+  <!-- ==================== CONNECTIONS & ARROWS ==================== -->
+  <!-- 1. DEVICE -> SNIFFER (Right side) -->
+  <polyline class="wire-main" points="892,270 892,345 802,345" marker-end="url(#arrow-dark)"/>
+  <text class="node-sub" x="848" y="335" text-anchor="middle">USB Data</text>
+
+  <!-- 2. SNIFFER -> HOST (Left side) -->
+  <polyline class="wire-main" points="650,345 465,345 465,277" marker-end="url(#arrow-dark)"/>
+  <text class="node-sub" x="558" y="335" text-anchor="middle">Passthrough</text>
+
+  <!-- 3. SNIFFER -> USB ISOLATOR (Bottom output) -->
+  <polyline class="wire-capture" points="722,400 722,528 607,528" marker-end="url(#arrow-blue)"/>
+  <text class="node-sub" x="665" y="518" text-anchor="middle" style="fill:#0369a1;">Capture Stream</text>
+
+  <!-- 4. USB ISOLATOR -> CAPTURE HOST (Left output) -->
+  <polyline class="wire-capture" points="410,528 335,528 335,595 175,595 175,595" marker-end="url(#arrow-blue)"/>
+  <text class="node-sub" x="348" y="518" text-anchor="middle" style="fill:#0369a1;">Isolated USB</text>
+
+  <!-- 5. Dashed Optional Path ("Same Host" direct link back up to Target Host) -->
+  <polyline class="wire-dashed" points="355,528 355,185 373,185" marker-end="url(#arrow-dashed)"/>
+  <circle cx="355" cy="528" r="4" fill="#64748b"/>
+  <rect x="292" y="245" width="126" height="36" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text class="node-sub" x="355" y="261" text-anchor="middle">Optional: Route</text>
+  <text class="node-sub" x="355" y="275" text-anchor="middle">to Same Host</text>
+</svg>
