@@ -20,12 +20,11 @@
 #include "tusb.h"
 
 #include "lz4.h"
-//LZ4_stream_t ctxEXTERN;
-
 
 
 #include "pio_asm.h"
 
+//for debuging on release flag, remove after
 #ifndef NDEBUG
   #pragma GCC push_options
   #pragma GCC optimize ("O0")
@@ -45,9 +44,6 @@
 uint8_t send_buffer[CFG_TUD_CDC_TX_BUFSIZE];
 uint32_t dataSend = 0;
 uint32_t dataSend_append = 0;
-
-#define lz4buffer_size 2048
-uint8_t lz4buffer[lz4buffer_size] __aligned(2);//was 4, but since we will start with + 6, it will be aligned to 4
 
 // Generic byte ring FIFO (single producer, single consumer).
 // Each instance uses its own caller-provided storage buffer.
@@ -74,7 +70,11 @@ static inline uint32_t fifo_free(const fifo_t *fifo)
 
 // compressed USB TX FIFO
 #define COMPRESSED_BUFFER_SIZE (192 * 1024)
-#define CAPTURED_BUFFER_SIZE 8192
+#define CAPTURED_BUFFER_SIZE 2048
+
+#define lz4buffer_size (LZ4_COMPRESSBOUND(CAPTURED_BUFFER_SIZE) + 128)
+uint8_t lz4buffer[lz4buffer_size] __aligned(2);//was 4, but since we will start with + 6, it will be aligned to 4
+
 
 static uint8_t compressed_buffer[COMPRESSED_BUFFER_SIZE]  __aligned(4);
 static fifo_t compressed_fifo;
@@ -83,8 +83,25 @@ static uint8_t captured_buffer[CAPTURED_BUFFER_SIZE]  __aligned(4);
 static uint8_t captured_to_compress[CAPTURED_BUFFER_SIZE]  __aligned(4);
 static fifo_t captured_fifo;
 
+
+// PIO word ring: single-producer (pio_rx_isr) / single-consumer (capture()).
+// head is written only by the ISR, tail only by the packer. Both are
+// monotonic counters, so head - tail is the word count and x % elem is the
+// index. Size is a power of two so the modulo compiles to a mask.
+#define pio_buf_l_elem 1024
+  typedef struct 
+  {
+    uint32_t v;
+    uint32_t ts;
+  } pio_data_t;  
+static pio_data_t pio_words_fifo[pio_buf_l_elem];
+static volatile uint32_t pio_words_head = 0;
+static volatile uint32_t pio_words_tail = 0;
+static volatile bool pio_ring_overflow = false;
+
+
 #define capture_buffer_size 256
-#define capture_packet_data_size (capture_buffer_size - 2 * sizeof(uint16_t))/4
+#define capture_packet_data_size ((capture_buffer_size - 2 * sizeof(uint16_t))/4)
 
 // capture packet block: 2 bytes magic + 2 bytes size + payload
 typedef struct
@@ -101,11 +118,11 @@ void fifo_reset(fifo_t *fifo);
 uint32_t fifo_push_bulk(fifo_t *fifo, const uint8_t *src, uint32_t count);
 uint32_t fifo_pop_bulk(fifo_t *fifo, uint8_t *dst, uint32_t count);
 
-bool capture_active = false;
-bool start_with_trigger = false;
-bool start_with_reconnect = false; // Disconnect and reconnect the sniffed USB bus before capture to force enumeration
-uint32_t capture_limit = 0; // how much packets to capture
-bool capture_speed_is_fs = true;
+volatile bool capture_active = false;
+volatile bool start_with_trigger = false;
+volatile bool start_with_reconnect = false; // Disconnect and reconnect the sniffed USB bus before capture to force enumeration
+volatile uint32_t capture_limit = 0; // how much packets to capture, not implemented
+volatile bool capture_speed_is_fs = true;
 
 volatile bool need_to_blink = false;
 
@@ -214,7 +231,6 @@ void tud_cdc_rx_cb(uint8_t itf)
 
     if (buf[i] == 'b')
     {
-      //stop_transmittion();
       start_bin_transmittion();
     }
 
@@ -234,7 +250,8 @@ void tud_cdc_rx_cb(uint8_t itf)
     if (buf[i] == 'l' || buf[i] == 'f')
       send_to_core1(buf[i]);  
 
-    // if(buf[i] == 's') start_display();//start capture, local usb decode, and text representation sent back to host
+    // if(buf[i] == 's') start_display();//start capture, local usb to string decode, and text representation sent back to host
+    // is it posible to do real time decoding, control and texting in pico? or atleast capture N packets and show
 
     if (buf[i] == 'p')
       stop_transmittion();
@@ -597,35 +614,54 @@ static bool wait_for_trigger(void)
   return false;
 }
 
+static inline void pio_words_ring_reset(void)
+{
+  pio_words_head = 0;
+  pio_words_tail = 0;
+  pio_ring_overflow = false;
+}
+
+// Highest-priority IRQ on Core 1: the only code that reads pio0->rxf[].
+// Drains the 4-word HW RX FIFO into pio_words_fifo so the packer in capture()
+// can never be the cause of a PIO FIFO overflow. One timestamp per invocation.
+static void __isr __no_inline_not_in_flash_func(pio_rx_isr)(void)
+{
+  io_ro_32 *rxf = &m_pio_0->rxf[m_pio_0_sm0];
+  uint32_t ts = time_us_32();
+
+  while (!pio_sm_is_rx_fifo_empty(m_pio_0, m_pio_0_sm0))
+  {
+    if (pio_words_head - pio_words_tail == pio_buf_l_elem)
+    {
+      pio_ring_overflow = true;
+      break;
+    }
+
+    pio_data_t *slot = &pio_words_fifo[pio_words_head & (pio_buf_l_elem - 1)];
+    slot->v = *rxf;
+    slot->ts = ts;
+    pio_words_head++;
+  }
+
+  pio_interrupt_clear(m_pio_0, pis_sm0_rx_fifo_not_empty);
+}
+
 void __no_inline_not_in_flash_func(capture)(void)
 {
-
-  if(start_with_reconnect)
-    gpio_put(PIN_USB_RECONNECT, true);
 
   sniff_pio_sm_init();
 
   set_error_led(false);
 
-  if(start_with_reconnect)
-  {
-    sleep_ms(250);
-    gpio_put(PIN_USB_RECONNECT, false);  
-  }
-
-  while(wait_for_trigger()){
-    uint32_t cmd = poll_cmd();
-    if (cmd == 'p')
-      return;
-  }  
-
   send_to_core0('s');
   // Wait until Core 0 has reset captured_fifo, so no push can precede the
   // reset. Bounded so a dead Core 0 cannot hang Core 1. A 'p' from the host
   // during the wait must still stop the capture.
+  // this code was added by AI without any requests for it from me, scary
   bool start_ok = false;
-  for (uint32_t guard = 0; guard < 1000000; guard++)
+  for (uint32_t guard = 0; guard < 100; guard++)
   {
+    busy_wait_ms(1);
     uint32_t cmd = poll_cmd();
     if (cmd == 'S')
     {
@@ -636,18 +672,41 @@ void __no_inline_not_in_flash_func(capture)(void)
       return;
   }
   if (!start_ok)
+  {
+    set_error_led(true);
     return;
+  }
+
+  if (start_with_reconnect)
+  {
+    usbbus_reconnect();
+  }
+
+  while (wait_for_trigger())
+  {
+    sleep_us(10);
+    uint32_t cmd = poll_cmd();
+    if (cmd == 'p')
+      return;
+  }
+
   capture_active = true;
   set_capture_led(capture_active);
+
+  // The IRQ source is the on/off switch; the NVIC line is enabled once in
+  // core1_main(). Arming it before the SM starts guarantees no word can land
+  // in the 4-word HW FIFO without an ISR ready to drain it.
+  pio_words_ring_reset();
+  pio_sm_clear_fifos(m_pio_0, m_pio_0_sm0);
+  pio_interrupt_clear(m_pio_0, pis_sm0_rx_fifo_not_empty);
+  pio_set_irq0_source_enabled(m_pio_0, pis_sm0_rx_fifo_not_empty, true);
 
   m_pio_1->ctrl = (1 << (PIO_CTRL_SM_ENABLE_LSB + 0));
   m_pio_0->ctrl = (1 << (PIO_CTRL_SM_ENABLE_LSB + 0));
 
   bool overflow = false;
-  bool capture_fifo_overflow = false;
   uint16_t bit_packet_size = 0;
   uint32_t bit_packet_start_ptr = 0;
-  uint32_t bit_packet_data_ptr = 1;
   capture_packet_buffer.magic = magicStart_packet;
   capture_packet_buffer.size = 1;
 
@@ -655,43 +714,34 @@ void __no_inline_not_in_flash_func(capture)(void)
   uint32_t prev_sent_buf_us = time_us_32();
 
   while (1)
-  { 
-    uint32_t read_words = 0;
-    uint32_t read_v[16];
+  {
+    // The packer only needs to keep up on average; the HW FIFO is drained
+    // by pio_rx_isr() regardless of what this loop is doing.
+    bool need_send = false;
 
-    uint32_t timetosendnow = time_us_32();
-
-    // RP2040 FSTAT has no RXOVER bit; RXFULL is a level flag, so this only
-    // catches overflows while the FIFO is still full on the next iteration.
-    // Best-effort detection — batch-draining the FIFO is the real fix.
-    if (m_pio_0->fstat & (1 << (PIO_FSTAT_RXFULL_LSB + 0)))
-      capture_fifo_overflow = true;    
-    
-    while (0 == (m_pio_0->fstat & (1 << (PIO_FSTAT_RXEMPTY_LSB + 0))) && read_words < 16)
+    while (pio_words_head != pio_words_tail)
     {
-      read_v[read_words++] = m_pio_0->rxf[m_pio_0_sm0];
-    }
+      uint32_t v = pio_words_fifo[pio_words_tail & (pio_buf_l_elem - 1)].v;
+      uint32_t ts = pio_words_fifo[pio_words_tail & (pio_buf_l_elem - 1)].ts;
 
-    for(uint32_t i = 0; i < read_words; i++)
-    {
-      uint32_t v = read_v[i];
       if (v & 0x80000000u)
       {
-        v = 0xffffffffu - v; //packet ended, size in bits counted by pio
+        pio_words_tail++; // consumed: the terminator is fully handled here
+        v = 0xffffffffu - v; // packet ended, size in bits counted by pio
 
-        uint32_t now = time_us_32();
+        uint32_t now = ts;
         uint32_t delta_us = now - prev_fnshd_packet_us;
         prev_fnshd_packet_us = now;
 
-        if(delta_us == 0) delta_us = 1;
+        if (delta_us == 0) delta_us = 1;
 
         // Saturate instead of masking: a delta of exactly 0x10000*k would
         // wrap to 0 and be misread by the host as a split marker (delta 0).
         uint32_t delta_field = (delta_us > 0xffff) ? 0xffff : delta_us;
-        uint32_t bit_packet_info = (((v&0xffff) << 16) | delta_field);
+        uint32_t bit_packet_info = (((v & 0xffff) << 16) | delta_field);
         capture_packet_buffer.data[bit_packet_start_ptr] = bit_packet_info;
 
-        if (delta_us >= 0xffff) 
+        if (delta_us >= 0xffff)
         {
           capture_packet_buffer.data[capture_packet_buffer.size++] = magicStart_time_packet;
           capture_packet_buffer.data[capture_packet_buffer.size++] = prev_fnshd_packet_us;
@@ -702,55 +752,77 @@ void __no_inline_not_in_flash_func(capture)(void)
       }
       else
       {
-        if (capture_packet_buffer.size < capture_packet_data_size-2)
+        if (capture_packet_buffer.size < capture_packet_data_size - 2)
         {
+          pio_words_tail++; // consumed only once it is stored
           bit_packet_size++;
           capture_packet_buffer.data[capture_packet_buffer.size++] = v;
         }
         else
         {
-          overflow = true;
+          // Buffer full: leave pio_words_tail on this word so it is
+          // re-read after the flush below. Consuming it here silently
+          // dropped one data word per full-buffer flush, which desynced
+          // the host's split/continuation parsing.
+          need_send = true;
+          break;
         }
-      }
-
-      // Flush per word, not per batch: a terminator can add up to 3 words, so
-      // deferring the check until after the batch lets size overrun data[].
-      if (((timetosendnow - prev_sent_buf_us > 1000000) && (capture_packet_buffer.size > 1)) ||
-          capture_packet_buffer.size >= capture_packet_data_size - 2)
-      {
-        prev_sent_buf_us = timetosendnow;
-
-        if(bit_packet_size)//we sending capture buffer with unfinished bit packet
-        {
-          uint32_t bit_packet_info = (((bit_packet_size&0xffff) << 16) | magicStart_long_packet);
-          capture_packet_buffer.data[bit_packet_start_ptr] = bit_packet_info;
-          bit_packet_start_ptr = 0;
-        }
-
-        uint32_t muw_much_push = 4+(4*capture_packet_buffer.size);
-        if (muw_much_push != fifo_push_bulk(&captured_fifo, (const uint8_t *)&capture_packet_buffer, muw_much_push))
-          overflow = true;
-
-        bit_packet_size = 0;
-        bit_packet_start_ptr = 0;
-        capture_packet_buffer.size = 1;
       }
     }
 
-      if(overflow || capture_fifo_overflow)
-      {
-        send_to_core0('p');
-        //printf("bits capture buffer overflow\n");
-        set_error_led(true);
-        break;    
+    uint32_t timetosendnow = time_us_32();
+    if (need_send ||
+        ((timetosendnow - prev_sent_buf_us > 250000) && (capture_packet_buffer.size > 1)))
+    {
+      prev_sent_buf_us = timetosendnow;
+
+      if (bit_packet_size) // we sending capture buffer with unfinished bit packet
+      {//to send caried over data we send how large bit packet alrady in 32bit words, but magic word is different. 
+        //so on host we will know that this bit packet will be finished somewere in next capture packet(or maybe even further, like it can take a few capture packets) 
+        //and in that next capture packet header will have actual bit length and time delta in us
+        uint32_t bit_packet_info = (((bit_packet_size & 0xffff) << 16) | magicStart_long_packet);
+        capture_packet_buffer.data[bit_packet_start_ptr] = bit_packet_info;
+        bit_packet_start_ptr = 0;
       }
 
-     if (poll_cmd() == 'p')
-       break;
+      uint32_t muw_much_push = 4 + (4 * capture_packet_buffer.size);
+      if (muw_much_push != fifo_push_bulk(&captured_fifo, (const uint8_t *)&capture_packet_buffer, muw_much_push))
+        overflow = true;
+
+      bit_packet_size = 0;
+      bit_packet_start_ptr = 0;
+      capture_packet_buffer.size = 1;
+    }
+
+    if (pio_ring_overflow)
+    {
+      send_to_core0('p');
+      printf("PIO word ring overflow (packer too slow)\n");
+      set_error_led(true);
+      break;
+    }
+
+    if (overflow)
+    {
+      send_to_core0('p');
+      printf("Captured fifo buffer overflow\n");
+      set_error_led(true);
+      break;
+    }
+
+
+    if (poll_cmd() == 'p')
+      break;
   }
 
+  // Order matters: mask the source first so a non-empty HW FIFO cannot
+  // re-fire the ISR after the SM is gone, then stop the SM, then flush the
+  // stale words so the next capture starts from a clean FIFO.
+  pio_set_irq0_source_enabled(m_pio_0, pis_sm0_rx_fifo_not_empty, false);
   pio_sm_set_enabled(m_pio_1, m_pio_1_sm0, false);
   pio_sm_set_enabled(m_pio_0, m_pio_0_sm0, false);
+  pio_sm_clear_fifos(m_pio_0, m_pio_0_sm0);
+  pio_interrupt_clear(m_pio_0, pis_sm0_rx_fifo_not_empty);
 
   send_to_core0('p');
   capture_active = false;
@@ -776,7 +848,14 @@ void __no_inline_not_in_flash_func(compress_data)(void)
     return;
   }
 
-  uint32_t dataSize_b = 2 + 2 + 2 + LZ4_compress_default((char *)captured_to_compress, (char *)lz4buffer + 2 + 2 + 2, data_to_compress_size_b, lz4buffer_size-6);
+  uint32_t dataSize_b = 2 + 2 + 2 + LZ4_compress_default((char *)captured_to_compress, (char *)lz4buffer + 2 + 2 + 2, data_to_compress_size_b, lz4buffer_size-2-2-2);
+
+  if (dataSize_b == 0) {
+      send_to_core1('p');
+       //printf("compression faliure %u\n", currenttimeus32);
+      set_error_led(true);
+      return;
+  }  
 
   uint16_t dataSize_16 = dataSize_b & 0xffff;
 
@@ -880,6 +959,13 @@ int main()
 
 void core1_main(void)
 {
+  // PIO RX IRQ is the only interrupt on Core 1, so it gets the top priority.
+  // The handler stays registered for the life of the core; capture() turns the
+  // PIO0 RXNEMPTY source on and off around each capture.
+  irq_set_exclusive_handler(PIO0_IRQ_0, pio_rx_isr);
+  irq_set_priority(PIO0_IRQ_0, PICO_HIGHEST_IRQ_PRIORITY);
+  irq_set_enabled(PIO0_IRQ_0, true);
+
   while (1)
   {
     uint32_t cmd = poll_cmd();
@@ -924,9 +1010,7 @@ void __attribute__((naked)) isr_hardfault(void)
 
     for (;;) {
         sio_hw->gpio_togl = 1u << LED_RED;
-
-        //volatile uint32_t delay = 1000000;
-        //while (delay-- != 0) {     }
+        busy_wait_ms(500);
     }
 
     //is it posible to restart core1 if it get here?
