@@ -549,7 +549,14 @@ static uint32_t parse_continuation(const uint32_t* words, uint32_t n_words, uint
     }
 
     uint32_t need = expected_words(bits);
-    if (bits < 1 || need < carryover_count || n_words - 1 < need - carryover_count)
+    // The PIO pushes one extra, bit-less word (an empty ISR) at the EOP of a
+    // packet whose bit count is a multiple of 31. If the split landed on such
+    // a packet, the carried words already hold every bit of it: the finishing
+    // capture packet then contributes no tail word and the word after the
+    // header is the next bit packet's header. words_to_packet decodes exactly
+    // bits-1 bits, so the trailing empty word is never read (see py/getdata.py).
+    uint32_t tail = (need > carryover_count) ? need - carryover_count : 0;
+    if (bits < 1 || n_words - 1 < tail)
     {
         sync_error_count++;
         report_error("finishing header mismatch, discarding split bit packet");
@@ -559,7 +566,6 @@ static uint32_t parse_continuation(const uint32_t* words, uint32_t n_words, uint
 
     // Concatenate the carried words with this packet's tail words so the
     // bit packet is complete (the tail is NOT part of carryover_words).
-    uint32_t tail = need - carryover_count;
     uint32_t combined[2 * CAPTURE_PACKET_MAX_WORDS];
     memcpy(combined, carryover_words, carryover_count * 4);
     memcpy(combined + carryover_count, words + 1, tail * 4);
