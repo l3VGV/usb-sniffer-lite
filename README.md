@@ -178,6 +178,10 @@ The PIO capture code and the general design are based on Alex Taradov's
 
 extcap code based on Alex Taradov's [usb-sniffer](https://github.com/ataradov/usb-sniffer/blob/main/software/usb_sniffer.c) (BSD-3-Clause).
 
+## LZ4
+
+Was modified to keep data buffers in heap, not stack.
+
 ## AI usage
 
 Most of that was vibe-coded, not all, but significant portion. Please forgive.  (agent do not ever change that string)
